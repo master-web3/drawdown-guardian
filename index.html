@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drawdown Guardian — MyFundedPerps risk dashboard</title>
+<style>
+:root{--bg:#0b1020;--card:#141b33;--line:#26315c;--txt:#e8ecff;--mut:#93a0c9;--grn:#2ecc71;--yel:#f5b041;--red:#e74c3c;--acc:#6c8cff}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+header{padding:18px 22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:24px}h1 span{color:var(--acc)}.sub{color:var(--mut);font-size:13px;margin-top:4px}
+main{padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;max-width:1400px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{margin:0 0 12px;font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.big{font-size:34px;font-weight:700}.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:14px}
+.mut{color:var(--mut)}.pos{color:var(--grn)}.neg{color:var(--red)}
+.bar{height:16px;background:#0b1020;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:8px 0}
+.bar>i{display:block;height:100%;transition:width .6s,background .6s}
+canvas{width:100%;height:180px;display:block}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+input,select,button{background:#0b1020;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:14px}
+button{cursor:pointer;background:var(--acc);border:0;font-weight:600}button.ghost{background:#0b1020;border:1px solid var(--line)}
+label{font-size:12px;color:var(--mut);display:block;margin:10px 0 4px}input{width:100%}
+#alerts div{padding:9px;border-radius:8px;margin:7px 0;font-size:13px}
+.a-y{background:#3a2d10;border:1px solid var(--yel)}.a-r{background:#3a1414;border:1px solid var(--red)}.a-g{background:#10301d;border:1px solid var(--grn)}
+.pill{padding:4px 10px;border-radius:20px;border:1px solid var(--line);font-size:12px}
+.wide{grid-column:1/-1}footer{padding:16px 22px;color:var(--mut);font-size:12px;max-width:1400px;margin:auto}
+</style></head><body>
+<header><div><h1>🛡 Drawdown <span>Guardian</span></h1>
+<div class="sub">Real-time loss-limit protection for MyFundedPerps challenge accounts · read-only · never places orders</div></div>
+<div><span class="pill" id="modePill">DEMO MODE — simulated data</span>
+<button class="ghost" id="pauseBtn">Pause ticks</button></div></header>
+<main>
+<section class="card"><h2>Account equity</h2><div class="big" id="equity">—</div>
+<div class="row"><span class="mut">Balance (realized)</span><b id="balance">—</b></div>
+<div class="row"><span class="mut">Unrealized P&amp;L</span><b id="upnl">—</b></div>
+<div class="row"><span class="mut">Gross exposure</span><b id="exposure">—</b></div>
+<div class="row"><span class="mut">Available balance</span><b id="avail">—</b></div>
+<canvas id="curve" width="640" height="180"></canvas></section>
+
+<section class="card"><h2>Loss-limit room</h2>
+<div class="row"><span>Daily loss limit</span><b id="dailyRoom">—</b></div>
+<div class="bar"><i id="dailyBar"></i></div><div class="row mut"><span id="dailyFloor"></span><span id="dailyUsed"></span></div>
+<div class="row" style="margin-top:14px"><span>Max drawdown</span><b id="ddRoom">—</b></div>
+<div class="bar"><i id="ddBar"></i></div><div class="row mut"><span id="ddFloor"></span><span id="ddUsed"></span></div>
+<div id="alerts" style="margin-top:12px"></div></section>
+
+<section class="card"><h2>Challenge pace</h2>
+<div class="row"><span class="mut">Profit target</span><b id="target">—</b></div>
+<div class="bar"><i id="paceBar" style="background:var(--acc)"></i></div>
+<div class="row"><span class="mut">Progress</span><b id="pacePct">—</b></div>
+<div class="row"><span class="mut">Remaining (equity basis)</span><b id="remaining">—</b></div>
+<label>Trading days elapsed</label><input id="daysElapsed" type="number" value="6" min="1">
+<label>Days you give yourself to finish</label><input id="daysLeft" type="number" value="14" min="1">
+<div class="row"><span class="mut">Required pace</span><b id="paceReq">—</b></div>
+<div class="row"><span class="mut">Your pace so far</span><b id="paceMine">—</b></div></section>
+
+<section class="card"><h2>Position-size calculator</h2>
+<div class="sub">Sizes the trade so a stop-out costs your chosen risk — and never more than a safe slice of remaining drawdown room.</div>
+<label>Risk per trade (% of equity)</label><input id="riskPct" type="number" value="0.5" step="0.1" min="0.01">
+<label>Stop distance (% from entry)</label><input id="stopPct" type="number" value="1.5" step="0.1" min="0.05">
+<label>Entry price (USD)</label><input id="entry" type="number" value="97400" step="any">
+<label>Max share of remaining room one trade may risk (%)</label><input id="roomShare" type="number" value="25" step="5" min="1" max="100">
+<div class="row" style="margin-top:12px"><span class="mut">Risk amount</span><b id="calcRisk">—</b></div>
+<div class="row"><span class="mut">Position notional</span><b id="calcNotional">—</b></div>
+<div class="row"><span class="mut">Size (base units)</span><b id="calcSize">—</b></div>
+<div class="row"><span class="mut">Capped by drawdown room?</span><b id="calcCapped">—</b></div></section>
+
+<section class="card"><h2>Open positions (demo)</h2><table><thead><tr><th>Market</th><th>Side</th><th>Size</th><th>Entry</th><th>Mark</th><th>uPnL</th></tr></thead>
+<tbody id="positions"></tbody></table></section>
+
+<section class="card"><h2>Connect sandbox (optional)</h2>
+<div class="sub">Demo runs with no key. To watch a real MyFundedPerps <b>sandbox</b> account, paste a read-only
+<code>fp_test_</code> key. Per Builders guidance keys must not live in browser code: the key is kept
+<b>in memory only</b> (never stored, never sent anywhere except MyFundedPerps), or use the local
+<code>guardian.mjs</code> proxy so the key never enters the browser at all.</div>
+<label>Sandbox API key (fp_test_…, memory only)</label><input id="apiKey" type="password" placeholder="fp_test_…" autocomplete="off">
+<div style="display:flex;gap:8px;margin-top:12px"><button id="connectBtn">Connect sandbox</button>
+<button class="ghost" id="demoBtn">Back to demo</button></div>
+<div class="sub" id="connStatus" style="margin-top:10px">Polling respects the sandbox budget (30 GET/min per key): one account poll / 15s.</div></section>
+
+<section class="card wide"><h2>Trade journal (from fills)</h2>
+<table><thead><tr><th>Time</th><th>Market</th><th>Side</th><th>Size</th><th>Price</th><th>Notional</th><th>Fee</th><th>Realized P&amp;L</th></tr></thead>
+<tbody id="journal"></tbody></table></section>
+</main>
+<footer>Drawdown Guardian is an independent community tool, not official MyFundedPerps software. It is read-only:
+it never places, modifies or cancels orders, and it does not promise profits or guaranteed passes.
+Demo figures are simulated. Verify rule values against your account's <code>risk.requirements</code> from the API.</footer>
+<script>
+"use strict";
+/* ===CALC-START=== pure risk math, unit-tested by test.mjs === */
+function roomUsedPct(equity, floor, limitDollars){
+  if(!(limitDollars>0)) return 0;
+  const used = limitDollars - Math.max(0, equity - floor);
+  return Math.min(100, Math.max(0, used/limitDollars*100));
+}
+function gaugeColor(usedPct){ return usedPct>=80 ? "red" : usedPct>=50 ? "yellow" : "green"; }
+function positionSize({equity, riskPct, stopPct, entry, remainingRoom, roomSharePct}){
+  const wanted = equity*riskPct/100;
+  const roomCap = Math.max(0, remainingRoom)*roomSharePct/100;
+  const risk = Math.min(wanted, roomCap);
+  const notional = stopPct>0 ? risk/(stopPct/100) : 0;
+  return {risk, notional, size: entry>0 ? notional/entry : 0, capped: risk < wanted - 1e-9};
+}
+function pace({starting, equity, targetPct, daysElapsed, daysLeft}){
+  const target = starting*(1+targetPct/100), profit = equity-starting;
+  const needed = Math.max(0, target-equity);
+  return {target, profit, needed,
+    progressPct: targetPct>0 ? Math.max(0,Math.min(100, profit/(starting*targetPct/100)*100)) : 0,
+    requiredPerDay: daysLeft>0 ? needed/daysLeft : needed,
+    actualPerDay: daysElapsed>0 ? profit/daysElapsed : 0};
+}
+/* ===CALC-END=== */
+const $=id=>document.getElementById(id);
+const fmt$=v=>(v<0?"-$":"$")+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2});
+const COLORS={green:"#2ecc71",yellow:"#f5b041",red:"#e74c3c"};
+/* Demo account: $25,000 Select-style rules (9% target, 3% daily, 3% static DD).
+   Live mode replaces every figure with the API risk snapshot. */
+const START=25000, REQ={daily_loss_pct:3,max_drawdown_pct:3,profit_target_pct:9};
+let S={mode:"demo",paused:false,balance:START+412.30,dayStart:START+380,
+  positions:[
+   {symbol:"BTC-PERP",side:"long",size:0.18,entry:96120,mark:97400},
+   {symbol:"ETH-PERP",side:"long",size:4.2,entry:3385,mark:3412},
+   {symbol:"SOL-PERP",side:"short",size:38,entry:214.6,mark:211.9}],
+  fills:[],history:[],alerted:{}};
+function upnl(){return S.positions.reduce((a,p)=>a+(p.side==="long"?1:-1)*(p.mark-p.entry)*p.size,0)}
+function exposure(){return S.positions.reduce((a,p)=>a+p.mark*p.size,0)}
+function snapshot(){
+  if(S.mode==="live"&&S.live) return S.live;
+  const eq=S.balance+upnl(), dailyLimit=START*REQ.daily_loss_pct/100, ddLimit=START*REQ.max_drawdown_pct/100;
+  return {equity:eq,balance:S.balance,unrealized_pnl:upnl(),gross_exposure:exposure(),
+    available_balance:eq-exposure()*0.1,
+    daily_loss_floor:S.dayStart-dailyLimit,max_drawdown_floor:START-ddLimit,
+    daily_loss_room:eq-(S.dayStart-dailyLimit),max_drawdown_room:eq-(START-ddLimit),
+    dailyLimit,ddLimit,starting_balance:START,requirements:REQ};
+}
+function seedFills(){
+  const rows=[["BTC-PERP","buy",0.18,96120,86.4],["ETH-PERP","buy",4.2,3385,31.2],
+   ["SOL-PERP","sell",38,214.6,0],["BTC-PERP","sell",0.05,96880,38.0],["ETH-PERP","sell",1.1,3360,-27.5]];
+  S.fills=rows.map((r,i)=>({time:Date.now()-(rows.length-i)*36e5,symbol:r[0],side:r[1],size:r[2],
+    price:r[3],notional:r[2]*r[3],fee:r[2]*r[3]*0.0004,realized_pnl:r[4]}));
+}
+function render(){
+  const a=snapshot(), req=a.requirements||REQ;
+  $("equity").textContent=fmt$(a.equity);
+  $("balance").textContent=fmt$(a.balance);
+  $("upnl").innerHTML=`<span class="${a.unrealized_pnl>=0?"pos":"neg"}">${fmt$(a.unrealized_pnl)}</span>`;
+  $("exposure").textContent=fmt$(a.gross_exposure); $("avail").textContent=fmt$(a.available_balance);
+  const dLim=a.dailyLimit??a.starting_balance*req.daily_loss_pct/100;
+  const mLim=a.ddLimit??a.starting_balance*req.max_drawdown_pct/100;
+  for(const [pre,room,floor,lim] of [["daily",a.daily_loss_room,a.daily_loss_floor,dLim],
+                                     ["dd",a.max_drawdown_room,a.max_drawdown_floor,mLim]]){
+    const used=roomUsedPct(a.equity,floor,lim);
+    $(pre+"Room").textContent=fmt$(room)+" left";
+    $(pre+"Floor").textContent="Breach floor "+fmt$(floor);
+    $(pre+"Used").textContent=used.toFixed(1)+"% of limit used";
+    const bar=$(pre+"Bar"); bar.style.width=used+"%"; bar.style.background=COLORS[gaugeColor(used)];
+  }
+  const alerts=[], tightest=Math.min(a.daily_loss_room,a.max_drawdown_room);
+  const usedWorst=Math.max(roomUsedPct(a.equity,a.daily_loss_floor,dLim),
+                           roomUsedPct(a.equity,a.max_drawdown_floor,mLim));
+  if(usedWorst>=95)alerts.push(["a-r","⛔ CRITICAL: "+fmt$(tightest)+" from breach. Close or hedge now — one normal candle can end the account."]);
+  else if(usedWorst>=80)alerts.push(["a-r","🔴 DANGER: 80%+ of a loss limit used. Guardian recommends reducing size until room recovers."]);
+  else if(usedWorst>=50)alerts.push(["a-y","🟡 CAUTION: half a loss limit used. Halve risk per trade; the calculator below already caps size by remaining room."]);
+  else alerts.push(["a-g","🟢 Healthy: loss-limit room is comfortable. Keep risk per trade inside the calculator's cap."]);
+  $("alerts").innerHTML=alerts.map(x=>`<div class="${x[0]}">${x[1]}</div>`).join("");
+  const pc=pace({starting:a.starting_balance,equity:a.equity,targetPct:req.profit_target_pct,
+    daysElapsed:+$("daysElapsed").value||1,daysLeft:+$("daysLeft").value||1});
+  $("target").textContent=fmt$(pc.target); $("paceBar").style.width=pc.progressPct+"%";
+  $("pacePct").textContent=pc.progressPct.toFixed(1)+"% ("+fmt$(pc.profit)+" profit)";
+  $("remaining").textContent=fmt$(pc.needed);
+  $("paceReq").textContent=fmt$(pc.requiredPerDay)+" / day";
+  $("paceMine").textContent=fmt$(pc.actualPerDay)+" / day";
+  const cs=positionSize({equity:a.equity,riskPct:+$("riskPct").value||0,stopPct:+$("stopPct").value||0,
+    entry:+$("entry").value||0,remainingRoom:tightest,roomSharePct:+$("roomShare").value||0});
+  $("calcRisk").textContent=fmt$(cs.risk); $("calcNotional").textContent=fmt$(cs.notional);
+  $("calcSize").textContent=cs.size.toLocaleString(undefined,{maximumFractionDigits:6});
+  $("calcCapped").innerHTML=cs.capped?'<span class="neg">YES — room cap applied</span>':'<span class="pos">No</span>';
+  $("positions").innerHTML=S.positions.map(p=>{const u=(p.side==="long"?1:-1)*(p.mark-p.entry)*p.size;
+    return `<tr><td>${p.symbol}</td><td>${p.side}</td><td>${p.size}</td><td>${p.entry.toLocaleString()}</td>
+    <td>${p.mark.toLocaleString(undefined,{maximumFractionDigits:2})}</td>
+    <td class="${u>=0?"pos":"neg"}">${fmt$(u)}</td></tr>`}).join("")||'<tr><td colspan="6" class="mut">No open positions</td></tr>';
+  $("journal").innerHTML=[...S.fills].reverse().map(f=>`<tr><td>${new Date(f.time).toLocaleTimeString()}</td>
+    <td>${f.symbol}</td><td>${f.side}</td><td>${f.size}</td><td>${(+f.price).toLocaleString()}</td>
+    <td>${fmt$(f.notional)}</td><td>${fmt$(f.fee)}</td>
+    <td class="${f.realized_pnl>=0?"pos":"neg"}">${fmt$(f.realized_pnl)}</td></tr>`).join("");
+  drawCurve(a);
+}
+function drawCurve(a){
+  S.history.push(a.equity); if(S.history.length>140)S.history.shift();
+  const c=$("curve"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
+  const vals=[...S.history,a.daily_loss_floor,a.max_drawdown_floor];
+  let lo=Math.min(...vals),hi=Math.max(...vals);const pad=(hi-lo)*0.15||100;lo-=pad;hi+=pad;
+  const Y=v=>c.height-(v-lo)/(hi-lo)*c.height;
+  x.strokeStyle="#e74c3c";x.setLineDash([5,4]);
+  for(const f of [a.daily_loss_floor,a.max_drawdown_floor]){x.beginPath();x.moveTo(0,Y(f));x.lineTo(c.width,Y(f));x.stroke()}
+  x.setLineDash([]);x.strokeStyle="#6c8cff";x.lineWidth=2;x.beginPath();
+  S.history.forEach((v,i)=>{const px=i/(139)*c.width;i?x.lineTo(px,Y(v)):x.moveTo(px,Y(v))});x.stroke();
+  x.fillStyle="#93a0c9";x.font="11px system-ui";
+  x.fillText("red dashed = breach floors",8,14);
+}
+function tick(){
+  if(S.paused||S.mode!=="demo")return;
+  for(const p of S.positions){const vol=p.mark>1000?0.0016:0.0022;
+    p.mark*=1+(Math.random()-0.485)*vol;}
+  if(Math.random()<0.06){const p=S.positions[Math.floor(Math.random()*S.positions.length)];
+    const close=p.size*0.25, pnl=(p.side==="long"?1:-1)*(p.mark-p.entry)*close;
+    S.balance+=pnl; p.size-=close;
+    S.fills.push({time:Date.now(),symbol:p.symbol,side:p.side==="long"?"sell":"buy",size:+close.toFixed(4),
+      price:+p.mark.toFixed(2),notional:close*p.mark,fee:close*p.mark*0.0004,realized_pnl:pnl});}
+  render();
+}
+/* Sandbox live mode: documented endpoints, read-only, graceful failure.
+   GET https://sandbox.myfundedperpetuals.com/v1/accounts  (Bearer fp_test_)
+   GET /v1/fills?account_id=...  — risk snapshot fields per docs. */
+let pollTimer=null;
+async function connectSandbox(){
+  const key=$("apiKey").value.trim();
+  if(!key.startsWith("fp_test_")){$("connStatus").textContent="⚠ Paste a sandbox fp_test_ key (live keys are refused by design).";return}
+  $("connStatus").textContent="Connecting to sandbox…";
+  const base=location.protocol.startsWith("http")&&location.port==="8787"?"/proxy":"https://sandbox.myfundedperpetuals.com";
+  const get=async p=>{const r=await fetch(base+p,{headers:{Authorization:"Bearer "+key}});
+    if(!r.ok)throw new Error("HTTP "+r.status);return r.json()};
+  try{
+    const accts=await get("/v1/accounts"); const list=accts.data||accts;
+    if(!list.length)throw new Error("no sandbox accounts on this key");
+    const acct=list[0], detail=await get("/v1/accounts/"+encodeURIComponent(acct.id));
+    const d=detail.data||detail, r=d.risk||{};
+    S.mode="live"; S.positions=[];
+    S.live={equity:r.equity??d.balance,balance:d.balance,unrealized_pnl:r.unrealized_pnl??0,
+      gross_exposure:r.gross_exposure??0,available_balance:r.available_balance??0,
+      daily_loss_floor:r.daily_loss_floor,max_drawdown_floor:r.max_drawdown_floor,
+      daily_loss_room:r.daily_loss_room,max_drawdown_room:r.max_drawdown_room,
+      starting_balance:d.starting_balance,requirements:r.requirements||REQ};
+    try{const fl=await get("/v1/fills?account_id="+encodeURIComponent(acct.id));
+      S.fills=(fl.data||[]).map(f=>({time:f.time,symbol:f.symbol,side:f.side,size:f.size,price:f.price,
+        notional:f.notional,fee:f.fee,realized_pnl:f.realized_pnl}));}catch(e){/* journal optional */}
+    $("modePill").textContent="SANDBOX LIVE — "+(d.display_name||d.name||acct.id);
+    $("connStatus").textContent="Connected. Polling every 15s (inside the 30 GET/min sandbox budget).";
+    render(); clearInterval(pollTimer); pollTimer=setInterval(connectSandboxQuiet,15000);
+    S._get=get; S._acctId=acct.id;
+  }catch(e){$("connStatus").textContent="Could not connect ("+e.message+"). If this is a CORS/network block, run `node guardian.mjs` locally and open http://localhost:8787 — the key then stays in the proxy. Demo data unchanged.";}
+}
+async function connectSandboxQuiet(){ /* refresh risk snapshot only */
+  try{const detail=await S._get("/v1/accounts/"+encodeURIComponent(S._acctId));
+    const d=detail.data||detail,r=d.risk||{};
+    Object.assign(S.live,{equity:r.equity??S.live.equity,balance:d.balance,
+      unrealized_pnl:r.unrealized_pnl??0,gross_exposure:r.gross_exposure??0,
+      available_balance:r.available_balance??0,daily_loss_floor:r.daily_loss_floor,
+      max_drawdown_floor:r.max_drawdown_floor,daily_loss_room:r.daily_loss_room,
+      max_drawdown_room:r.max_drawdown_room}); render();
+  }catch(e){$("connStatus").textContent="Poll failed ("+e.message+") — retrying in 15s."}
+}
+$("connectBtn").onclick=connectSandbox;
+$("demoBtn").onclick=()=>{clearInterval(pollTimer);S.mode="demo";S.live=null;$("apiKey").value="";
+  $("modePill").textContent="DEMO MODE — simulated data";render()};
+$("pauseBtn").onclick=e=>{S.paused=!S.paused;e.target.textContent=S.paused?"Resume ticks":"Pause ticks"};
+for(const id of ["riskPct","stopPct","entry","roomShare","daysElapsed","daysLeft"])
+  $(id).addEventListener("input",render);
+seedFills(); for(let i=0;i<60;i++){for(const p of S.positions)p.mark*=1+(Math.random()-0.49)*0.0016;
+  S.history.push(S.balance+upnl());}
+render(); setInterval(tick,1200);
+</script></body></html>

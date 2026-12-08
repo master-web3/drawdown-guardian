@@ -27,7 +27,8 @@ if (process.argv[2] === "check") {
   if (!KEY) { console.error("Set MFP_API_KEY=fp_test_... first."); process.exit(1); }
   const { data } = await api("/v1/accounts");
   for (const a of data) {
-    const r = a.risk || {};
+    const detail = await api("/v1/accounts/" + encodeURIComponent(a.id));
+    const r = (detail.data || detail).risk || {};
     console.log(`${a.display_name || a.name}  equity=$${r.equity}  ` +
       `daily room=$${r.daily_loss_room}  drawdown room=$${r.max_drawdown_room}  ` +
       `remaining profit=$${r.remaining_profit_equity}`);

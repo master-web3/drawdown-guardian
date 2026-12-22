@@ -21,18 +21,41 @@ label{font-size:12px;color:var(--mut);display:block;margin:10px 0 4px}input{widt
 #alerts div{padding:9px;border-radius:8px;margin:7px 0;font-size:13px}
 .a-y{background:#3a2d10;border:1px solid var(--yel)}.a-r{background:#3a1414;border:1px solid var(--red)}.a-g{background:#10301d;border:1px solid var(--grn)}
 .pill{padding:4px 10px;border-radius:20px;border:1px solid var(--line);font-size:12px}
-.wide{grid-column:1/-1}footer{padding:16px 22px;color:var(--mut);font-size:12px;max-width:1400px;margin:auto}
+.wide{grid-column:1/-1}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--grn);margin-right:6px;animation:pulse 1.6s infinite}
+.dot.stale{background:var(--yel);animation:none}.dot.off{background:var(--red);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.flash-up{color:var(--grn)!important}.flash-dn{color:var(--red)!important}
+#toasts{position:fixed;top:14px;right:14px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(360px,92vw)}
+.toast{padding:12px 14px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.45);cursor:pointer}
+.toast b{display:block;margin-bottom:2px}
+.t-50{background:#3a2d10;border:1px solid var(--yel)}.t-75{background:#3a1f10;border:1px solid #e67e22}
+.t-90{background:#3a1414;border:1px solid var(--red)}.t-info{background:#10243a;border:1px solid var(--acc)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.hist{max-height:220px;overflow:auto;font-size:13px}
+.hist div{padding:7px 0;border-bottom:1px solid var(--line)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--txt);margin:12px 0 4px}
+.chk input{width:auto}
+@media(max-width:560px){main{padding:12px;grid-template-columns:1fr}header{padding:14px}.big{font-size:28px}
+table{font-size:12px}td,th{padding:5px 2px}}footer{padding:16px 22px;color:var(--mut);font-size:12px;max-width:1400px;margin:auto}
 </style></head><body>
 <header><div><h1>🛡 Drawdown <span>Guardian</span></h1>
 <div class="sub">Real-time loss-limit protection for MyFundedPerps challenge accounts · read-only · never places orders</div></div>
-<div><span class="pill" id="modePill">DEMO MODE — simulated data</span>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<span class="pill"><span class="dot" id="liveDot"></span><span id="liveStatus">LIVE</span></span>
+<span class="pill" id="modePill">DEMO MODE — simulated data</span>
 <button class="ghost" id="pauseBtn">Pause ticks</button></div></header>
+<div id="toasts" aria-live="polite"></div>
 <main>
 <section class="card"><h2>Account equity</h2><div class="big" id="equity">—</div>
 <div class="row"><span class="mut">Balance (realized)</span><b id="balance">—</b></div>
 <div class="row"><span class="mut">Unrealized P&amp;L</span><b id="upnl">—</b></div>
 <div class="row"><span class="mut">Gross exposure</span><b id="exposure">—</b></div>
 <div class="row"><span class="mut">Available balance</span><b id="avail">—</b></div>
+<div class="row"><span class="mut">Last update</span><b id="lastUpdate">—</b></div>
+<div class="row"><span class="mut">Equity change (last tick)</span><b id="tickDelta">—</b></div>
+<div class="row"><span class="mut">Burn rate / time to floor</span><b id="burn">—</b></div>
 <canvas id="curve" width="640" height="180"></canvas></section>
 
 <section class="card"><h2>Loss-limit room</h2>
@@ -41,6 +64,31 @@ label{font-size:12px;color:var(--mut);display:block;margin:10px 0 4px}input{widt
 <div class="row" style="margin-top:14px"><span>Max drawdown</span><b id="ddRoom">—</b></div>
 <div class="bar"><i id="ddBar"></i></div><div class="row mut"><span id="ddFloor"></span><span id="ddUsed"></span></div>
 <div id="alerts" style="margin-top:12px"></div></section>
+
+<section class="card"><h2>⚠ Pre-limit alerts &amp; live updates</h2>
+<div class="sub">Guardian watches both limits continuously and warns you <b>before</b> a breach —
+the moment usage crosses a threshold, not after. Alerts re-arm automatically when room recovers.</div>
+<label>Alert thresholds — % of a loss limit used (daily &amp; max drawdown)</label>
+<div class="grid3">
+<div><label>First warning</label><input id="th1" type="number" min="5" max="99" step="5"></div>
+<div><label>Serious</label><input id="th2" type="number" min="5" max="99" step="5"></div>
+<div><label>Critical</label><input id="th3" type="number" min="5" max="100" step="5"></div></div>
+<div class="grid2">
+<div><label>Demo tick interval</label><select id="demoInterval" style="width:100%">
+<option value="500">0.5s — fast</option><option value="1200">1.2s — normal</option>
+<option value="3000">3s</option><option value="5000">5s</option></select></div>
+<div><label>Sandbox refresh (poll fallback)</label><select id="liveInterval" style="width:100%">
+<option value="5000">5s</option><option value="10000">10s</option>
+<option value="15000">15s — default</option><option value="30000">30s</option>
+<option value="60000">60s</option></select></div></div>
+<label class="chk"><input type="checkbox" id="notifyChk"> Browser notifications for threshold alerts</label>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+<button id="testAlertBtn">Send test alert</button>
+<button class="ghost" id="shockBtn">Simulate a bad hour (demo)</button>
+<button class="ghost" id="resetDemoBtn">Reset demo</button>
+<button class="ghost" id="clearHistBtn">Clear history</button></div>
+<label>Alert history</label><div class="hist" id="alertHistory"><div class="mut">No alerts yet.</div></div>
+</section>
 
 <section class="card"><h2>Challenge pace</h2>
 <div class="row"><span class="mut">Profit target</span><b id="target">—</b></div>
@@ -63,7 +111,7 @@ label{font-size:12px;color:var(--mut);display:block;margin:10px 0 4px}input{widt
 <div class="row"><span class="mut">Size (base units)</span><b id="calcSize">—</b></div>
 <div class="row"><span class="mut">Capped by drawdown room?</span><b id="calcCapped">—</b></div></section>
 
-<section class="card"><h2>Open positions (demo)</h2><table><thead><tr><th>Market</th><th>Side</th><th>Size</th><th>Entry</th><th>Mark</th><th>uPnL</th></tr></thead>
+<section class="card"><h2 id="posTitle">Open positions (demo)</h2><table><thead><tr><th>Market</th><th>Side</th><th>Size</th><th>Entry</th><th>Mark</th><th>uPnL</th></tr></thead>
 <tbody id="positions"></tbody></table></section>
 
 <section class="card"><h2>Connect sandbox (optional)</h2>
@@ -74,7 +122,7 @@ label{font-size:12px;color:var(--mut);display:block;margin:10px 0 4px}input{widt
 <label>Sandbox API key (fp_test_…, memory only)</label><input id="apiKey" type="password" placeholder="fp_test_…" autocomplete="off">
 <div style="display:flex;gap:8px;margin-top:12px"><button id="connectBtn">Connect sandbox</button>
 <button class="ghost" id="demoBtn">Back to demo</button></div>
-<div class="sub" id="connStatus" style="margin-top:10px">Polling respects the sandbox budget (30 GET/min per key): one account poll / 15s.</div></section>
+<div class="sub" id="connStatus" style="margin-top:10px">Live path: local proxy streams account updates to this page (Server-Sent Events fed by the MyFundedPerps account-stream WebSocket + REST risk snapshots). Polling fallback respects the sandbox budget (30 GET/min per key).</div></section>
 
 <section class="card wide"><h2>Trade journal (from fills)</h2>
 <table><thead><tr><th>Time</th><th>Market</th><th>Side</th><th>Size</th><th>Price</th><th>Notional</th><th>Fee</th><th>Realized P&amp;L</th></tr></thead>
@@ -107,10 +155,33 @@ function pace({starting, equity, targetPct, daysElapsed, daysLeft}){
     requiredPerDay: daysLeft>0 ? needed/daysLeft : needed,
     actualPerDay: daysElapsed>0 ? profit/daysElapsed : 0};
 }
+function alertLevel(usedPct, thresholds){
+  let lvl=0; for(const t of thresholds) if(usedPct>=t) lvl=Math.max(lvl,t); return lvl;
+}
+function crossedThresholds(prevPct, nowPct, thresholds){
+  return thresholds.filter(t=>prevPct<t && nowPct>=t);
+}
+function burnRatePerMin(samples){ // samples: [{t,eq}] oldest..newest
+  if(!samples||samples.length<2)return 0;
+  const a=samples[0], b=samples[samples.length-1], mins=(b.t-a.t)/60000;
+  return mins>0 ? (b.eq-a.eq)/mins : 0;
+}
+function minutesToFloor(equity, floor, burnPerMin){
+  if(!(burnPerMin<0)) return Infinity;
+  return Math.max(0,(equity-floor)/(-burnPerMin));
+}
 /* ===CALC-END=== */
 const $=id=>document.getElementById(id);
 const fmt$=v=>(v<0?"-$":"$")+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2});
 const COLORS={green:"#2ecc71",yellow:"#f5b041",red:"#e74c3c"};
+/* Settings + alert history persist locally (never the API key). */
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let SET=Object.assign({thresholds:[50,75,90],demoInterval:1200,liveInterval:15000,notify:false},
+  store.get("dg-settings",{}));
+let alertHistory=store.get("dg-alert-history",[]);
+const prevUsed={daily:null,dd:null};   // last % used per limit, for crossing detection
+let lastEquity=null,lastUpdateAt=0; const eqSamples=[];
 /* Demo account: $25,000 Select-style rules (9% target, 3% daily, 3% static DD).
    Live mode replaces every figure with the API risk snapshot. */
 const START=25000, REQ={daily_loss_pct:3,max_drawdown_pct:3,profit_target_pct:9};
@@ -131,6 +202,65 @@ function snapshot(){
     daily_loss_room:eq-(S.dayStart-dailyLimit),max_drawdown_room:eq-(START-ddLimit),
     dailyLimit,ddLimit,starting_balance:START,requirements:REQ};
 }
+function thresholds(){return [...new Set(SET.thresholds.map(Number).filter(t=>t>0&&t<=100))].sort((a,b)=>a-b)}
+function toast(cls,title,body){
+  const d=document.createElement("div");d.className="toast "+cls;
+  d.innerHTML="<b></b><span></span>";d.querySelector("b").textContent=title;
+  d.querySelector("span").textContent=body;d.title="Click to dismiss";
+  d.onclick=()=>d.remove();$("toasts").appendChild(d);
+  setTimeout(()=>{if(d.parentNode)d.remove()},12000);
+}
+function renderHistory(){
+  $("alertHistory").innerHTML=alertHistory.length?alertHistory.slice(0,30).map(a=>
+    `<div><span class="mut">${new Date(a.time).toLocaleTimeString()}</span> ${a.icon} ${a.msg}</div>`).join("")
+    :'<div class="mut">No alerts yet.</div>';
+}
+function fireAlert(threshold,limitName,usedPct,room){
+  const icon=threshold>=90?"⛔":threshold>=75?"🔴":"🟡";
+  const advice=threshold>=90?"Close or hedge now — one normal candle can end the account."
+    :threshold>=75?"Reduce size until room recovers. Guardian's calculator cap is now very tight."
+    :"Halve risk per trade; the calculator already caps size by remaining room.";
+  const msg=`${limitName} ${usedPct.toFixed(1)}% used — ${fmt$(room)} of room left. ${advice}`;
+  toast("t-"+(threshold>=90?90:threshold>=75?75:50),
+    `${icon} Pre-limit alert: ${threshold}% of ${limitName.toLowerCase()} used`,msg);
+  alertHistory.unshift({time:Date.now(),icon,msg});alertHistory=alertHistory.slice(0,50);
+  store.set("dg-alert-history",alertHistory);renderHistory();
+  if(SET.notify&&"Notification"in window&&Notification.permission==="granted"){
+    try{new Notification("Drawdown Guardian — "+threshold+"% of "+limitName+" used",{body:msg})}catch(e){}
+  }
+}
+function checkAlerts(a,dLim,mLim){
+  const th=thresholds(); if(!th.length)return;
+  for(const [key,name,room,floor,lim] of [["daily","Daily loss limit",a.daily_loss_room,a.daily_loss_floor,dLim],
+                                           ["dd","Max drawdown",a.max_drawdown_room,a.max_drawdown_floor,mLim]]){
+    const used=roomUsedPct(a.equity,floor,lim);
+    if(prevUsed[key]!==null)
+      for(const t of crossedThresholds(prevUsed[key],used,th)) fireAlert(t,name,used,room);
+    prevUsed[key]=used;
+  }
+}
+function markUpdated(eq){
+  const now=Date.now();lastUpdateAt=now;
+  $("lastUpdate").textContent=new Date(now).toLocaleTimeString();
+  $("liveDot").className="dot";$("liveStatus").textContent=S.paused?"PAUSED":"LIVE";
+  if(lastEquity!==null&&eq!==lastEquity){
+    const d=eq-lastEquity,el=$("equity");
+    $("tickDelta").innerHTML=`<span class="${d>=0?"pos":"neg"}">${d>=0?"+":""}${fmt$(d)}</span>`;
+    el.classList.remove("flash-up","flash-dn");void el.offsetWidth;
+    el.classList.add(d>=0?"flash-up":"flash-dn");
+    setTimeout(()=>el.classList.remove("flash-up","flash-dn"),700);
+  }
+  lastEquity=eq;
+  eqSamples.push({t:now,eq});
+  while(eqSamples.length&&now-eqSamples[0].t>90000)eqSamples.shift();
+}
+setInterval(()=>{ // stale-data watchdog
+  if(S.paused)return;
+  const limit=(S.mode==="live"?SET.liveInterval:SET.demoInterval)*2.5+3000;
+  if(lastUpdateAt&&Date.now()-lastUpdateAt>limit){
+    $("liveDot").className="dot stale";$("liveStatus").textContent="STALE — no update";
+  }
+},1000);
 function seedFills(){
   const rows=[["BTC-PERP","buy",0.18,96120,86.4],["ETH-PERP","buy",4.2,3385,31.2],
    ["SOL-PERP","sell",38,214.6,0],["BTC-PERP","sell",0.05,96880,38.0],["ETH-PERP","sell",1.1,3360,-27.5]];
@@ -156,11 +286,21 @@ function render(){
   const alerts=[], tightest=Math.min(a.daily_loss_room,a.max_drawdown_room);
   const usedWorst=Math.max(roomUsedPct(a.equity,a.daily_loss_floor,dLim),
                            roomUsedPct(a.equity,a.max_drawdown_floor,mLim));
+  const th=thresholds(), lvl=alertLevel(usedWorst,th);
   if(usedWorst>=95)alerts.push(["a-r","⛔ CRITICAL: "+fmt$(tightest)+" from breach. Close or hedge now — one normal candle can end the account."]);
-  else if(usedWorst>=80)alerts.push(["a-r","🔴 DANGER: 80%+ of a loss limit used. Guardian recommends reducing size until room recovers."]);
-  else if(usedWorst>=50)alerts.push(["a-y","🟡 CAUTION: half a loss limit used. Halve risk per trade; the calculator below already caps size by remaining room."]);
-  else alerts.push(["a-g","🟢 Healthy: loss-limit room is comfortable. Keep risk per trade inside the calculator's cap."]);
+  else if(lvl>=75)alerts.push(["a-r","🔴 DANGER: "+usedWorst.toFixed(1)+"% of a loss limit used (your "+lvl+"% alert). Reduce size until room recovers."]);
+  else if(lvl>0)alerts.push(["a-y","🟡 CAUTION: "+usedWorst.toFixed(1)+"% of a loss limit used (your "+lvl+"% alert). Halve risk per trade; the calculator caps size by remaining room."]);
+  else alerts.push(["a-g","🟢 Healthy: loss-limit room is comfortable. First pre-limit alert fires at "+(th[0]??50)+"% used."]);
   $("alerts").innerHTML=alerts.map(x=>`<div class="${x[0]}">${x[1]}</div>`).join("");
+  checkAlerts(a,dLim,mLim);
+  const win=eqSamples.filter(s=>Date.now()-s.t<=60000);
+  const burn=(win.length>1&&win[win.length-1].t-win[0].t>=20000)?burnRatePerMin(win):0;
+  const tightFloor=a.daily_loss_room<a.max_drawdown_room?a.daily_loss_floor:a.max_drawdown_floor;
+  const eta=minutesToFloor(a.equity,tightFloor,burn);
+  $("burn").innerHTML=burn<-0.01
+    ?`<span class="neg">${fmt$(burn)}/min</span> · floor in ~${eta<1?"<1":Math.round(eta)} min at this pace`
+    :burn>0.01?`<span class="pos">+${fmt$(burn)}/min</span> · recovering`:"measuring…";
+  markUpdated(a.equity);
   const pc=pace({starting:a.starting_balance,equity:a.equity,targetPct:req.profit_target_pct,
     daysElapsed:+$("daysElapsed").value||1,daysLeft:+$("daysLeft").value||1});
   $("target").textContent=fmt$(pc.target); $("paceBar").style.width=pc.progressPct+"%";
@@ -210,51 +350,119 @@ function tick(){
 /* Sandbox live mode: documented endpoints, read-only, graceful failure.
    GET https://sandbox.myfundedperpetuals.com/v1/accounts  (Bearer fp_test_)
    GET /v1/fills?account_id=...  — risk snapshot fields per docs. */
-let pollTimer=null;
+let pollTimer=null, evtSource=null, lastStreamRefresh=0;
+const viaProxy=()=>location.protocol.startsWith("http")&&location.port==="8787";
+function applyLiveDetail(d){
+  const r=d.risk||{};
+  S.live={equity:r.equity??d.balance,balance:d.balance,unrealized_pnl:r.unrealized_pnl??0,
+    gross_exposure:r.gross_exposure??0,available_balance:r.available_balance??0,
+    daily_loss_floor:r.daily_loss_floor,max_drawdown_floor:r.max_drawdown_floor,
+    daily_loss_room:r.daily_loss_room,max_drawdown_room:r.max_drawdown_room,
+    starting_balance:d.starting_balance,requirements:r.requirements||REQ};
+}
+async function refreshPositions(){
+  try{const ps=await S._get("/v1/positions?account_id="+encodeURIComponent(S._acctId));
+    S.positions=(ps.data||[]).map(x=>({symbol:x.symbol||x.market||x.coin||"?",
+      side:(x.side||(x.size<0?"short":"long")).toLowerCase(),size:Math.abs(x.size??x.quantity??0),
+      entry:x.entry_price??x.avg_entry_price??x.entry??0,mark:x.mark_price??x.current_price??x.mark??0}));
+  }catch(e){/* positions optional; risk snapshot is the core */}
+}
+function startStream(){
+  if(!viaProxy()||typeof EventSource==="undefined")return false;
+  try{
+    evtSource=new EventSource("/events");
+    evtSource.addEventListener("snapshot",ev=>{
+      try{const d=JSON.parse(ev.data);if(d&&d.risk){applyLiveDetail(d);render();
+        $("connStatus").textContent="Streaming live via local proxy (account-stream WebSocket + risk snapshots). Last push "+new Date().toLocaleTimeString()+".";}}catch(e){}
+    });
+    evtSource.addEventListener("stream",()=>{ // upstream account event: refresh risk now (throttled)
+      const now=Date.now();if(now-lastStreamRefresh>4000){lastStreamRefresh=now;connectSandboxQuiet();}
+    });
+    evtSource.onerror=()=>{$("connStatus").textContent="Stream interrupted — polling fallback active, stream auto-reconnects.";};
+    return true;
+  }catch(e){return false}
+}
 async function connectSandbox(){
   const key=$("apiKey").value.trim();
-  if(!key.startsWith("fp_test_")){$("connStatus").textContent="⚠ Paste a sandbox fp_test_ key (live keys are refused by design).";return}
+  if(key&&!key.startsWith("fp_test_")){$("connStatus").textContent="⚠ Paste a sandbox fp_test_ key (live keys are refused by design).";return}
+  if(!key&&!viaProxy()){$("connStatus").textContent="⚠ Paste a sandbox fp_test_ key, or run `node guardian.mjs` locally so the key stays in the proxy.";return}
   $("connStatus").textContent="Connecting to sandbox…";
-  const base=location.protocol.startsWith("http")&&location.port==="8787"?"/proxy":"https://sandbox.myfundedperpetuals.com";
+  const base=viaProxy()?"/proxy":"https://sandbox.myfundedperpetuals.com";
   const get=async p=>{const r=await fetch(base+p,{headers:{Authorization:"Bearer "+key}});
     if(!r.ok)throw new Error("HTTP "+r.status);return r.json()};
   try{
     const accts=await get("/v1/accounts"); const list=accts.data||accts;
     if(!list.length)throw new Error("no sandbox accounts on this key");
     const acct=list[0], detail=await get("/v1/accounts/"+encodeURIComponent(acct.id));
-    const d=detail.data||detail, r=d.risk||{};
-    S.mode="live"; S.positions=[];
-    S.live={equity:r.equity??d.balance,balance:d.balance,unrealized_pnl:r.unrealized_pnl??0,
-      gross_exposure:r.gross_exposure??0,available_balance:r.available_balance??0,
-      daily_loss_floor:r.daily_loss_floor,max_drawdown_floor:r.max_drawdown_floor,
-      daily_loss_room:r.daily_loss_room,max_drawdown_room:r.max_drawdown_room,
-      starting_balance:d.starting_balance,requirements:r.requirements||REQ};
+    const d=detail.data||detail;
+    S.mode="live"; S.positions=[]; prevUsed.daily=prevUsed.dd=null;
+    applyLiveDetail(d);
     try{const fl=await get("/v1/fills?account_id="+encodeURIComponent(acct.id));
       S.fills=(fl.data||[]).map(f=>({time:f.time,symbol:f.symbol,side:f.side,size:f.size,price:f.price,
         notional:f.notional,fee:f.fee,realized_pnl:f.realized_pnl}));}catch(e){/* journal optional */}
     $("modePill").textContent="SANDBOX LIVE — "+(d.display_name||d.name||acct.id);
-    $("connStatus").textContent="Connected. Polling every 15s (inside the 30 GET/min sandbox budget).";
-    render(); clearInterval(pollTimer); pollTimer=setInterval(connectSandboxQuiet,15000);
+    $("posTitle").textContent="Open positions (sandbox)";
     S._get=get; S._acctId=acct.id;
+    await refreshPositions(); render();
+    const streaming=startStream();
+    $("connStatus").textContent=streaming
+      ?"Connected — streaming live via local proxy; polling fallback every "+(SET.liveInterval/1000)+"s."
+      :"Connected. Polling every "+(SET.liveInterval/1000)+"s (inside the 30 GET/min sandbox budget).";
+    clearInterval(pollTimer); pollTimer=setInterval(connectSandboxQuiet,SET.liveInterval);
   }catch(e){$("connStatus").textContent="Could not connect ("+e.message+"). If this is a CORS/network block, run `node guardian.mjs` locally and open http://localhost:8787 — the key then stays in the proxy. Demo data unchanged.";}
 }
 async function connectSandboxQuiet(){ /* refresh risk snapshot only */
   try{const detail=await S._get("/v1/accounts/"+encodeURIComponent(S._acctId));
     const d=detail.data||detail,r=d.risk||{};
-    Object.assign(S.live,{equity:r.equity??S.live.equity,balance:d.balance,
-      unrealized_pnl:r.unrealized_pnl??0,gross_exposure:r.gross_exposure??0,
-      available_balance:r.available_balance??0,daily_loss_floor:r.daily_loss_floor,
-      max_drawdown_floor:r.max_drawdown_floor,daily_loss_room:r.daily_loss_room,
-      max_drawdown_room:r.max_drawdown_room}); render();
-  }catch(e){$("connStatus").textContent="Poll failed ("+e.message+") — retrying in 15s."}
+    applyLiveDetail(d); await refreshPositions(); render();
+  }catch(e){$("connStatus").textContent="Poll failed ("+e.message+") — retrying in "+(SET.liveInterval/1000)+"s."}
 }
 $("connectBtn").onclick=connectSandbox;
-$("demoBtn").onclick=()=>{clearInterval(pollTimer);S.mode="demo";S.live=null;$("apiKey").value="";
-  $("modePill").textContent="DEMO MODE — simulated data";render()};
+$("demoBtn").onclick=()=>{clearInterval(pollTimer);if(evtSource){evtSource.close();evtSource=null}S.mode="demo";S.live=null;$("apiKey").value="";
+  $("modePill").textContent="DEMO MODE — simulated data";$("posTitle").textContent="Open positions (demo)";
+  prevUsed.daily=prevUsed.dd=null;render()};
 $("pauseBtn").onclick=e=>{S.paused=!S.paused;e.target.textContent=S.paused?"Resume ticks":"Pause ticks"};
 for(const id of ["riskPct","stopPct","entry","roomShare","daysElapsed","daysLeft"])
   $(id).addEventListener("input",render);
+/* Alert + live-update controls */
+function saveSettings(){store.set("dg-settings",SET)}
+function initControls(){
+  [$("th1"),$("th2"),$("th3")].forEach((el,i)=>el.value=SET.thresholds[i]??[50,75,90][i]);
+  $("demoInterval").value=String(SET.demoInterval);
+  $("liveInterval").value=String(SET.liveInterval);
+  $("notifyChk").checked=!!SET.notify;
+}
+for(const id of ["th1","th2","th3"]) $(id).addEventListener("change",()=>{
+  SET.thresholds=[$("th1").value,$("th2").value,$("th3").value].map(Number);
+  saveSettings(); prevUsed.daily=prevUsed.dd=null; render();
+  toast("t-info","Alert thresholds updated","Pre-limit alerts now fire at "+thresholds().join("% / ")+"% of a limit used.");
+});
+let demoTimer=null;
+function restartDemoTimer(){clearInterval(demoTimer);demoTimer=setInterval(tick,SET.demoInterval)}
+$("demoInterval").addEventListener("change",e=>{SET.demoInterval=+e.target.value;saveSettings();restartDemoTimer()});
+$("liveInterval").addEventListener("change",e=>{SET.liveInterval=+e.target.value;saveSettings();
+  if(S.mode==="live"){clearInterval(pollTimer);pollTimer=setInterval(connectSandboxQuiet,SET.liveInterval)}});
+$("notifyChk").addEventListener("change",async e=>{
+  SET.notify=e.target.checked;saveSettings();
+  if(SET.notify&&"Notification"in window&&Notification.permission==="default")
+    await Notification.requestPermission();
+  if(SET.notify&&(!("Notification"in window)||Notification.permission!=="granted"))
+    toast("t-50","Notifications not granted","In-app toasts + history still work. Allow notifications in the browser to also get system alerts.");
+});
+$("testAlertBtn").onclick=()=>{const a=snapshot();
+  fireAlert(thresholds()[0]??50,"Daily loss limit (TEST)",
+    roomUsedPct(a.equity,a.daily_loss_floor,a.dailyLimit??750),a.daily_loss_room)};
+$("shockBtn").onclick=()=>{if(S.mode!=="demo"){toast("t-info","Demo only","The bad-hour simulation runs in demo mode.");return}
+  for(const p of S.positions)p.mark*=p.side==="long"?0.98:1.02; render();
+  toast("t-info","Simulated bad hour","Demo positions moved ~2% against you — watch the gauges and pre-limit alerts.")};
+$("resetDemoBtn").onclick=()=>{S.balance=START+412.30;S.dayStart=START+380;S.history=[];eqSamples.length=0;
+  S.positions=[{symbol:"BTC-PERP",side:"long",size:0.18,entry:96120,mark:97400},
+   {symbol:"ETH-PERP",side:"long",size:4.2,entry:3385,mark:3412},
+   {symbol:"SOL-PERP",side:"short",size:38,entry:214.6,mark:211.9}];
+  prevUsed.daily=prevUsed.dd=null;seedFills();render()};
+$("clearHistBtn").onclick=()=>{alertHistory=[];store.set("dg-alert-history",[]);renderHistory()};
+initControls(); renderHistory();
 seedFills(); for(let i=0;i<60;i++){for(const p of S.positions)p.mark*=1+(Math.random()-0.49)*0.0016;
   S.history.push(S.balance+upnl());}
-render(); setInterval(tick,1200);
+render(); restartDemoTimer();
 </script></body></html>
